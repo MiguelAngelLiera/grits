@@ -26,7 +26,42 @@ def read_docs(
         read_directory(extracted_dir),
     )
 
+def fuzzy_match(
+        original_df: pd.DataFrame,
+        response_df: pd.DataFrame,
+        row_threshold: int = 80
+):
+    """
+    Function for fuzzy matching between original and response tables.
+    Args:
+        original_df (pd.DataFrame): The original table as a DataFrame.
+        response_df (pd.DataFrame): The response table as a DataFrame.
+        row_threshold (int): The threshold for considering a row valid
+    
+    Returns:
+        None
+    """
+    # TBD: Implement the fuzzy matching logic here
+    pass
 
+
+def evaluate_single_table(
+        original_df: pd.DataFrame,
+        response_df: pd.DataFrame,
+        row_threshold: int = 80
+):
+    """
+    Function to evaluate a single table.
+    Args:
+        original_df (pd.DataFrame): The original table as a DataFrame.
+        response_df (pd.DataFrame): The response table as a DataFrame.
+        row_threshold (int): The threshold for considering a row valid
+    
+    Returns:
+        None
+    """
+    # TBD: Implement the evaluation logic here
+    pass
 
 if __name__ == "__main__":
     original_dir = "original_tables"
