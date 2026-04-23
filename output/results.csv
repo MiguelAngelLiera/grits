@@ -1,0 +1,3 @@
+filename,fscore,precision,recall,upper_bound_score
+1174_Interno_2025_EERR_ori.csv,1.0000,1.0000,1.0000,1.0000
+MACRO_AVERAGE,1.0000,1.0000,1.0000,1.0000
