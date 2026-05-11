@@ -4,7 +4,8 @@ from typing import Dict, Tuple
 import numpy as np
 import pandas as pd
 
-from src.grits import grits_con
+#from src.grits import grits_con
+from src.enchanced_grits import grits_con
 
 
 def read_docs(
@@ -45,14 +46,14 @@ def evaluate_single_table(true_text_grid: np.ndarray, response_text_grid: np.nda
     Returns:
         None
     """
-    fscore, precision, recall, upper_bound_score = grits_con(
+    fscore, precision, recall, accuracy, visualization = grits_con(
         true_text_grid, response_text_grid
     )
     print(f"F-score: {fscore:.2f}")
     print(f"Precision: {precision:.2f}")
     print(f"Recall: {recall:.2f}")
-    print(f"Upper Bound Score: {upper_bound_score:.2f}")
-    return fscore, precision, recall, upper_bound_score
+    print(f"accuracy: {accuracy:.2f}")
+    return fscore, precision, recall, accuracy, visualization
 
 
 def evaluate_tables(
@@ -69,10 +70,10 @@ def evaluate_tables(
         )  # TBD
         response_table = extracted_tables.get(response_file_name)
         if response_table is not None:
-            fscore, precision, recall, upper_bound_score = evaluate_single_table(
+            fscore, precision, recall, accuracy, visualization = evaluate_single_table(
                 true_table, response_table
             )
-            results[filename] = (fscore, precision, recall, upper_bound_score)
+            results[filename] = (fscore, precision, recall, accuracy, visualization)
         else:
             print(f"Warning: No extracted table found for {filename}")
 
