@@ -1,5 +1,6 @@
 import itertools
 from difflib import SequenceMatcher
+from rapidfuzz.distance import LCSseq
 
 import numpy as np
 from fitz import Rect
@@ -28,6 +29,13 @@ def compute_fscore(num_true_positives, num_true, num_positives):
         fscore = 0
 
     return fscore, precision, recall
+
+def fuzzy_lcs(string1, string2):
+    string1 = string1.upper()
+    string2 = string2.upper()
+    if len(string1) == 0 and len(string2) == 0:
+        return 1
+    return LCSseq.normalized_similarity(string1, string2)
 
 def lcs_similarity(string1, string2):
     string1 = string1.upper()
