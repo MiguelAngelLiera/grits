@@ -1,8 +1,7 @@
-import itertools
 from difflib import SequenceMatcher
 
-import numpy as np
 from fitz import Rect
+
 
 def compute_fscore(num_true_positives, num_true, num_positives):
     """
@@ -28,6 +27,7 @@ def compute_fscore(num_true_positives, num_true, num_positives):
         fscore = 0
 
     return fscore, precision, recall
+
 
 def lcs_similarity(string1, string2):
     string1 = string1.upper()

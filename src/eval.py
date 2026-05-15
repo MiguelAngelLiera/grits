@@ -1,39 +1,10 @@
-import os
-from typing import Dict, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 import numpy as np
-import pandas as pd
 
-#from src.grits import grits_con
+# from src.grits import grits_con
 from src.enchanced_grits import grits_con
-
-
-def read_docs(
-    original_dir: str, extracted_dir: str
-) -> Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray]]:
-    """Reads the original and extracted tables from the specified directories or CSV files."""
-
-    def read_source(path: str) -> Dict[str, pd.DataFrame]:
-        if os.path.isfile(path) and path.endswith(".csv"):
-            df = pd.read_csv(path, header=None, dtype=str)
-            # df = df.dropna(how="all").dropna(axis=1, how="all")
-            if not df.empty:
-                return {os.path.basename(path): df.to_numpy(na_value="")}
-            return {}
-
-        file_dict = {}
-        for file in os.listdir(path):
-            if file.endswith(".csv"):
-                df = pd.read_csv(os.path.join(path, file), header=None, dtype=str)
-                # df = df.dropna(how="all").dropna(axis=1, how="all")
-                if not df.empty:
-                    file_dict[file] = df.to_numpy(na_value="")
-        return file_dict
-
-    return (
-        read_source(original_dir),
-        read_source(extracted_dir),
-    )
+from src.utils.dir_utils import read_docs
 
 
 def evaluate_single_table(true_text_grid: np.ndarray, response_text_grid: np.ndarray):
@@ -57,10 +28,30 @@ def evaluate_single_table(true_text_grid: np.ndarray, response_text_grid: np.nda
 
 
 def evaluate_tables(
-    original_dir: str, extracted_dir: str
+    original_dir: str,
+    extracted_dir: str,
+    mode: Literal["json-json", "csv-csv"],
+    *,
+    group_key: Optional[str] = None,
+    column_order: Optional[List[str]] = None,
 ) -> Dict[str, Tuple[float, float, float, float]]:
     """Evaluates the tables in the specified directories and returns a dictionary of results."""
-    original_tables, extracted_tables = read_docs(original_dir, extracted_dir)
+
+    if mode not in ["json-json", "csv-csv"]:
+        raise NotImplementedError(
+            f"Mode {mode} is not supported. Use 'json-json' or 'csv-csv'."
+        )
+
+    if mode == "json-json" and group_key is None:
+        raise ValueError("group_key must be provided for json-json mode")
+
+    original_tables, extracted_tables = read_docs(
+        original_dir,
+        extracted_dir,
+        mode,
+        group_key=group_key,
+        column_order=column_order,
+    )
     results = {}
 
     for filename, true_table in original_tables.items():
