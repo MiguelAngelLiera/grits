@@ -5,6 +5,12 @@ from typing import Dict
 
 import numpy as np
 from fitz import Rect
+from typing import Dict
+import numpy as np
+
+from src.utils.metrics import lcs_similarity, compute_fscore,fuzzy_lcs
+from rapidfuzz.distance import LCSseq
+import time
 
 from src.utils.metrics import compute_fscore, lcs_similarity
 
@@ -97,33 +103,31 @@ def align_1d(sequence1, sequence2, reward_lookup, return_alignment=False):
 
     for seq1_idx in range(1, sequence1_length + 1):
         for seq2_idx in range(1, sequence2_length + 1):
+            #reward = reward_lookup[sequence1[seq1_idx - 1] + sequence2[seq2_idx - 1]]
+            # str_1 = true_cell_grid[sequence1[seq1_idx - 1]]
+            # str_2 = pred_cell_grid[sequence2[seq2_idx - 1]]
+            # reward = reward_function(str_1, str_2)
             reward = reward_lookup[sequence1[seq1_idx - 1] + sequence2[seq2_idx - 1]]
-            diag_score = scores[seq1_idx - 1, seq2_idx - 1] + reward
-            skip_seq2_score = scores[
-                seq1_idx, seq2_idx - 1
-            ]  # if the response sequence (seq2) had a grater reward in the past iterations or reviews matching the original squence (seq1)
-            skip_seq1_score = scores[
-                seq1_idx - 1, seq2_idx
-            ]  # if the original sequence (seq1) had a grater reward in the past iterations or reviews matching the response squence (seq2), it accumulates the max value of reward and propagates it down or right the table
+            #diag_score = scores[seq1_idx - 1, seq2_idx - 1] + reward
+            diag_score = reward
+            same_row_score = scores[seq1_idx, seq2_idx - 1] # if the response sequence (seq2) had a grater reward in the past iterations or reviews matching the original squence (seq1)
+            #skip_seq1_score = scores[seq1_idx - 1, seq2_idx] # if the original sequence (seq1) had a grater reward in the past iterations or reviews matching the response squence (seq2), it accumulates the max value of reward and propagates it down or right the table
 
-            max_score = max(diag_score, skip_seq1_score, skip_seq2_score)
+            max_score = max(diag_score, same_row_score)
             scores[seq1_idx, seq2_idx] = max_score
             if diag_score == max_score:
                 pointers[seq1_idx, seq2_idx] = 0
-            elif skip_seq1_score == max_score:
-                pointers[seq1_idx, seq2_idx] = -1
             else:  # skip_seq2_score == max_score
                 pointers[seq1_idx, seq2_idx] = 1
 
-    score = scores[
-        -1, -1
-    ]  # gives the max score among the table, the gratest score over the two sequences
+    #score = scores[-1, -1] #gives the max score among the table, the gratest score over the two sequences
+    score = scores[:, -1].sum()
 
     if not return_alignment:
         return score
 
     # Traceback
-    sequence1_indices, sequence2_indices = traceback(pointers)
+    sequence1_indices, sequence2_indices = traceback_temp(pointers)
 
     return sequence1_indices, sequence2_indices, score
 
@@ -150,29 +154,30 @@ def traceback_temp(pointers, scores, threshold):
     # seq2_idx = pointers.shape[1] - 1
     n = pointers.shape[0]
     m = pointers.shape[1]
-    remaining_s2 = set(range(m - 1))
-    remaining_s1 = set(range(n - 1))
+    remaining_s1 = list(range(n-1))
+    remaining_s2 = list(range(m-1))
+    s2_pointers = list(reversed(range(m)))
 
     aligned_sequence1_indices = list(range(n))
     aligned_sequence2_indices = []
 
-    for i in aligned_sequence1_indices[1:]:  #
-        for j in reversed(range(0, pointers.shape[1])):
+    for i in aligned_sequence1_indices[1:]: #
+        # j = remaining_s2[-1]
+        # while remaining_s2 and j >= 0:
+        for j in s2_pointers:
+        #for j in reversed(range(0, pointers.shape[1])):
             if pointers[i, j] == 0:
                 if scores[i, j] >= threshold:
-                    aligned_sequence2_indices.append(j - 1)
-                    remaining_s2.remove(j - 1)
-                    remaining_s1.remove(i - 1)
+                    aligned_sequence2_indices.append(j-1)
+                    remaining_s2.remove(j-1)
+                    remaining_s1.remove(i-1)
+                    s2_pointers.remove(j)
                 else:
                     aligned_sequence2_indices.append(-1)
+                
                 break
-
-    return (
-        aligned_sequence1_indices[:-1],
-        list(remaining_s1),
-        aligned_sequence2_indices,
-        list(remaining_s2),
-    )
+                
+    return aligned_sequence1_indices[:-1], remaining_s1, aligned_sequence2_indices, remaining_s2
 
 
 def align_2d_outer_temp(true_shape, pred_shape, reward_lookup, weighted):
@@ -228,7 +233,9 @@ def align_2d_outer_temp(true_shape, pred_shape, reward_lookup, weighted):
         threshold=0.65 if weighted else 0.85 * min(true_shape[1], pred_shape[1]),
     )
 
-    return aligned_true_indices, r1, aligned_pred_indices, r2
+    permutated_order = (aligned_true_indices == aligned_pred_indices)
+
+    return permutated_order, r1, aligned_pred_indices, r2
 
 
 def permutate_array(a: np.array, permutation, remaining, axis=0):
@@ -310,30 +317,24 @@ def factored_2dmss_temp(true_cell_grid, pred_cell_grid, reward_function):
     num_true = true_cell_grid.shape[0] * true_cell_grid.shape[1]
 
     ## calculate correct aligment con columns
-    true_column_nums, r1, pred_column_nums, r2 = align_2d_outer_temp(
+    permutated_columns_order, remaining_true_columns, pred_column_nums, remaining_pred_columns = align_2d_outer_temp(
         true_cell_grid.shape[:2][::-1],
         pred_cell_grid.shape[:2][::-1],
         transpose_rewards,
         weighted=False,
     )
 
-    ##order pred_columns
-    pred_cell_grid = permutate_array(pred_cell_grid, pred_column_nums, r2, axis=1)
-    pre_computed_rewards = permutate_array(
-        pre_computed_rewards, pred_column_nums, r2, axis=-1
-    )
-    transpose_rewards = permutate_array(
-        transpose_rewards, pred_column_nums, r2, axis=-1
+    ##order pred_columns 
+    pred_cell_grid = permutate_array(pred_cell_grid, pred_column_nums, remaining_pred_columns, axis=1)
+    pre_computed_rewards = permutate_array(pre_computed_rewards, pred_column_nums, remaining_pred_columns, axis=-1)
+    transpose_rewards = permutate_array(transpose_rewards, pred_column_nums, remaining_pred_columns, axis=2)
+
+    permutated_rows_order, remaining_true_rows, pred_row_nums, remaining_pred_rows = align_2d_outer_temp(
+        true_cell_grid.shape[:2], pred_cell_grid.shape[:2], pre_computed_rewards, weighted=True
     )
 
-    true_row_nums, r1, pred_row_nums, r2 = align_2d_outer_temp(
-        true_cell_grid.shape[:2],
-        pred_cell_grid.shape[:2],
-        pre_computed_rewards,
-        weighted=True,
-    )
-
-    pred_cell_grid = permutate_array(pred_cell_grid, pred_row_nums, r2, axis=0)
+    pred_cell_grid = permutate_array(pred_cell_grid, pred_row_nums, remaining_pred_rows, axis=0)
+    pre_computed_rewards = permutate_array(pre_computed_rewards, pred_row_nums, remaining_pred_rows, axis=2)
 
     visualization, accuracy, positive_match_score, total_of_nan = create_visualization(
         true_cell_grid, pred_cell_grid, pre_computed_rewards
@@ -359,7 +360,35 @@ def factored_2dmss_temp(true_cell_grid, pred_cell_grid, reward_function):
         positive_match_score, num_true - total_of_nan, num_pos - total_of_nan
     )
 
-    return fscore, precision, recall, accuracy, visualization  # upper_bound_score
+    #print(remaining_pred_rows)
+
+    warning_dict = {
+        "rows": remaining_pred_rows,
+        "columns": remaining_pred_columns,
+        "permutation_columns_order": permutated_columns_order,
+        "permutation_rows_order": permutated_rows_order,
+        "column_permutation": pred_column_nums,
+        "row_permutation": pred_row_nums
+    }
+
+    
+
+    return fscore, precision, recall, accuracy, visualization, create_warnings(warning_dict)
+
+
+def create_warnings(warning_dict):
+    warnings = []
+    if warning_dict["rows"]:
+        #print(f"WARNING - remaing rows in predicted table: {warning_dict["rows"]}")
+        warnings.append(f"WARNING - remaing rows in predicted table: {warning_dict['rows']}")
+    if warning_dict["columns"]:
+        warnings.append(f"WARNING - remaing columns in predicted table: {warning_dict['columns']}")
+    if not warning_dict["permutation_columns_order"]:
+        warnings.append(f"WARNING - columns had to be reordered: {warning_dict['column_permutation']}")
+    if not warning_dict["permutation_rows_order"]:
+        warnings.append(f"WARNING - rows had to be reordered: {warning_dict['row_permutation']}")
+
+    return warnings
 
 
 def create_visualization(true, pred, reward_lookup):
@@ -549,5 +578,5 @@ def grits_con(true_text_grid, pred_text_grid):
     Compute GriTS_Con given two matrices of cell text strings.
     """
     return factored_2dmss_temp(
-        true_text_grid, pred_text_grid, reward_function=lcs_similarity
+        true_text_grid, pred_text_grid, reward_function=fuzzy_lcs
     )

@@ -1,5 +1,4 @@
-from src.eval import evaluate_tables
-from src.utils.dir_utils import delete_old
+from src.eval import evaluate_tables, create_excel
 import pandas as pd
 import os
 
@@ -19,9 +18,9 @@ if __name__ == "__main__":
     
     fscore, precision, recall, accuracy, visualization = results[list(results.keys())[0]]
     df = pd.DataFrame(data=visualization[1:,:],
-                columns=visualization[0,:])  # 1st row as the column names
+                 columns=visualization[0,:])  # 1st row as the column names
 
     
-    main_path = os.path.join(os.path.abspath(""),"ie-tables-metric", "output")
-    delete_old(main_path)
-    df.to_csv(os.path.join(main_path, "out.csv"), index=False)
+    # main_path = os.path.join(os.path.abspath(""),"ie-tables-metric", "output")
+    # delete_old(main_path)
+    # df.to_csv(os.path.join(main_path, "out.csv"), index=False)
