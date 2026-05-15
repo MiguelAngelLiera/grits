@@ -1,15 +1,13 @@
 import itertools
+import time
 from difflib import SequenceMatcher
+from typing import Dict
 
 import numpy as np
 from fitz import Rect
-from typing import Dict
-import numpy as np
 from rapidfuzz.distance import LCSseq
 
-from src.utils.metrics import lcs_similarity, compute_fscore
-import time
-
+from src.utils.metrics import compute_fscore, lcs_similarity
 
 
 def initialize_DP(sequence1_length, sequence2_length):
@@ -30,14 +28,14 @@ def initialize_DP(sequence1_length, sequence2_length):
 
     return scores, pointers
 
+
 def initialize_DP_temp(sequence1_length, sequence2_length):
     """
     Helper function to initialize dynamic programming data structures.
     """
     # Initialize DP tables
-    scores = np.zeros((sequence1_length+1, sequence2_length+1))
-    pointers = np.zeros((sequence1_length+1, sequence2_length+1))
-
+    scores = np.zeros((sequence1_length + 1, sequence2_length + 1))
+    pointers = np.zeros((sequence1_length + 1, sequence2_length + 1))
 
     # Initialize pointers in DP table
     for seq2_idx in range(1, sequence2_length + 1):
@@ -57,12 +55,18 @@ def traceback(pointers):
     seq2_idx = pointers.shape[1] - 1
     aligned_sequence1_indices = []
     aligned_sequence2_indices = []
-    while not (seq1_idx == 0 and seq2_idx == 0):#while the indexes aren´t equal to zero, i.e., the matrix is not fully visited.
-        if pointers[seq1_idx, seq2_idx] == -1:# the max value in the score matrix in this position was taken by a max value in the row above, i.e., this specific value in second squence matches best with a passed one in the first sequence.
+    while not (
+        seq1_idx == 0 and seq2_idx == 0
+    ):  # while the indexes aren´t equal to zero, i.e., the matrix is not fully visited.
+        if (
+            pointers[seq1_idx, seq2_idx] == -1
+        ):  # the max value in the score matrix in this position was taken by a max value in the row above, i.e., this specific value in second squence matches best with a passed one in the first sequence.
             seq1_idx -= 1
-        elif pointers[seq1_idx, seq2_idx] == 1:# same as first if statement above, but switching first and second sequences.
+        elif (
+            pointers[seq1_idx, seq2_idx] == 1
+        ):  # same as first if statement above, but switching first and second sequences.
             seq2_idx -= 1
-        else: # if the cell or row whit the best metric has been found.
+        else:  # if the cell or row whit the best metric has been found.
             seq1_idx -= 1
             seq2_idx -= 1
             aligned_sequence1_indices.append(seq1_idx)
@@ -71,14 +75,21 @@ def traceback(pointers):
     aligned_sequence1_indices = aligned_sequence1_indices[::-1]
     aligned_sequence2_indices = aligned_sequence2_indices[::-1]
 
-    #estas madres (los headers) deben estar en orden si no no jala la metrica. como va iterando sobre las parejas de original
+    # estas madres (los headers) deben estar en orden si no no jala la metrica. como va iterando sobre las parejas de original
     # y response, va a poner un 0 en la que encuentre que se parezca más. En este sentido, si partimos desde el 0 más la derecha o más abajo, siempre omitirá encontrar los headers que
     # se encuentran en posiciones que estan en renglones mas arroba pero mas a la derecha o más abajo pero que estan mas a la izquierda()
 
     return aligned_sequence1_indices, aligned_sequence2_indices
 
 
-def align_1d(sequence1, sequence2, true_cell_grid, pred_cell_grid, reward_function, return_alignment=False):
+def align_1d(
+    sequence1,
+    sequence2,
+    true_cell_grid,
+    pred_cell_grid,
+    reward_function,
+    return_alignment=False,
+):
     """
     Dynamic programming alignment between two sequences,
     with memoized rewards.
@@ -94,14 +105,16 @@ def align_1d(sequence1, sequence2, true_cell_grid, pred_cell_grid, reward_functi
 
     for seq1_idx in range(1, sequence1_length + 1):
         for seq2_idx in range(1, sequence2_length + 1):
-            #reward = reward_lookup[sequence1[seq1_idx - 1] + sequence2[seq2_idx - 1]]
+            # reward = reward_lookup[sequence1[seq1_idx - 1] + sequence2[seq2_idx - 1]]
             str_1 = true_cell_grid[sequence1[seq1_idx - 1]]
             str_2 = pred_cell_grid[sequence2[seq2_idx - 1]]
             reward = reward_function(str_1, str_2)
-            #diag_score = scores[seq1_idx - 1, seq2_idx - 1] + reward
+            # diag_score = scores[seq1_idx - 1, seq2_idx - 1] + reward
             diag_score = reward
-            same_row_score = scores[seq1_idx, seq2_idx - 1] # if the response sequence (seq2) had a grater reward in the past iterations or reviews matching the original squence (seq1)
-            #skip_seq1_score = scores[seq1_idx - 1, seq2_idx] # if the original sequence (seq1) had a grater reward in the past iterations or reviews matching the response squence (seq2), it accumulates the max value of reward and propagates it down or right the table
+            same_row_score = scores[
+                seq1_idx, seq2_idx - 1
+            ]  # if the response sequence (seq2) had a grater reward in the past iterations or reviews matching the original squence (seq1)
+            # skip_seq1_score = scores[seq1_idx - 1, seq2_idx] # if the original sequence (seq1) had a grater reward in the past iterations or reviews matching the response squence (seq2), it accumulates the max value of reward and propagates it down or right the table
 
             max_score = max(diag_score, same_row_score)
             scores[seq1_idx, seq2_idx] = max_score
@@ -110,7 +123,7 @@ def align_1d(sequence1, sequence2, true_cell_grid, pred_cell_grid, reward_functi
             else:  # skip_seq2_score == max_score
                 pointers[seq1_idx, seq2_idx] = 1
 
-    #score = scores[-1, -1] #gives the max score among the table, the gratest score over the two sequences
+    # score = scores[-1, -1] #gives the max score among the table, the gratest score over the two sequences
     score = scores[:, -1].sum()
 
     if not return_alignment:
@@ -122,7 +135,9 @@ def align_1d(sequence1, sequence2, true_cell_grid, pred_cell_grid, reward_functi
     return sequence1_indices, sequence2_indices, score
 
 
-def weighted_align_1d(sequence1, sequence2, true_cell_grid, pred_cell_grid, reward_function, weights=None):
+def weighted_align_1d(
+    sequence1, sequence2, true_cell_grid, pred_cell_grid, reward_function, weights=None
+):
 
     n = len(sequence1)
     if not weights:
@@ -132,14 +147,16 @@ def weighted_align_1d(sequence1, sequence2, true_cell_grid, pred_cell_grid, rewa
     sum_ = 0
 
     for i in range(n):
-        score = reward_function(true_cell_grid[sequence1[i]], pred_cell_grid[sequence2[i]])
+        score = reward_function(
+            true_cell_grid[sequence1[i]], pred_cell_grid[sequence2[i]]
+        )
         scores[i] = score
         sum_ += weights[i] * score
-    
+
     return scores, sum_ / sum(weights)
 
     # avg_score = sum(weights[i] * reward_function(true_cell_grid[sequence1[i]], pred_cell_grid[sequence2[i]]) for i in range(n)) / sum(weights)
-    # return avg_score       
+    # return avg_score
 
 
 def traceback_temp(pointers, scores, threshold):
@@ -152,24 +169,29 @@ def traceback_temp(pointers, scores, threshold):
     # seq2_idx = pointers.shape[1] - 1
     n = pointers.shape[0]
     m = pointers.shape[1]
-    remaining_s2 = set(range(m-1))
-    remaining_s1 = set(range(n-1))
+    remaining_s2 = set(range(m - 1))
+    remaining_s1 = set(range(n - 1))
 
     aligned_sequence1_indices = list(range(n))
     aligned_sequence2_indices = []
 
-    for i in aligned_sequence1_indices[1:]: #
+    for i in aligned_sequence1_indices[1:]:  #
         for j in reversed(range(0, pointers.shape[1])):
             if pointers[i, j] == 0:
-                if scores[i, j] >= threshold and j-1 in remaining_s2:
-                    aligned_sequence2_indices.append(j-1)
-                    remaining_s2.remove(j-1)
-                    remaining_s1.remove(i-1)
+                if scores[i, j] >= threshold and j - 1 in remaining_s2:
+                    aligned_sequence2_indices.append(j - 1)
+                    remaining_s2.remove(j - 1)
+                    remaining_s1.remove(i - 1)
                 else:
                     aligned_sequence2_indices.append(-1)
                 break
 
-    return aligned_sequence1_indices[:-1], list(remaining_s1), aligned_sequence2_indices, list(remaining_s2)
+    return (
+        aligned_sequence1_indices[:-1],
+        list(remaining_s1),
+        aligned_sequence2_indices,
+        list(remaining_s2),
+    )
 
 
 def align_2d_outer_temp(true_shape, pred_shape, reward_lookup, weighted):
@@ -183,10 +205,12 @@ def align_2d_outer_temp(true_shape, pred_shape, reward_lookup, weighted):
     Traceback convention: -1 = up, 1 = left, 0 = diag up-left
     """
 
-    scores, pointers = initialize_DP_temp(true_shape[0], pred_shape[0]) #creates two tables of shape n_rows+1xn_rows+1
+    scores, pointers = initialize_DP_temp(
+        true_shape[0], pred_shape[0]
+    )  # creates two tables of shape n_rows+1xn_rows+1
 
-    for row_idx in range(1, true_shape[0] + 1): #iterates over number of true rows
-        for col_idx in range(1, pred_shape[0] + 1): #iterates over number of pred rows
+    for row_idx in range(1, true_shape[0] + 1):  # iterates over number of true rows
+        for col_idx in range(1, pred_shape[0] + 1):  # iterates over number of pred rows
 
             # reward = align_1d( # returns the max reward (or metric) in the two sequences, i.e. both rows
             #     [(row_idx - 1, tcol) for tcol in range(true_shape[1])], #all true columns for current true row
@@ -196,26 +220,30 @@ def align_2d_outer_temp(true_shape, pred_shape, reward_lookup, weighted):
             reward = reward_lookup[row_idx - 1, col_idx - 1]
             diag_score = reward
             same_row_score = scores[row_idx, col_idx - 1]
-            #same_col_score = scores[row_idx - 1, col_idx]
+            # same_col_score = scores[row_idx - 1, col_idx]
 
             max_score = max(diag_score, same_row_score)
             scores[row_idx, col_idx] = max_score
-            if diag_score == max_score: # no se estan comparando celdas unicamente, si no una base del maximo para filas y columnas anteriores y el meximo actual. Si solo ponemos diag_score = reward entonces los maximos seran los de cada celada unicamente, y los 1,-1, y 0's nos guiaran a la celda que tenga el maximo de todas, no al maximo de esa columna o fila.
+            if (
+                diag_score == max_score
+            ):  # no se estan comparando celdas unicamente, si no una base del maximo para filas y columnas anteriores y el meximo actual. Si solo ponemos diag_score = reward entonces los maximos seran los de cada celada unicamente, y los 1,-1, y 0's nos guiaran a la celda que tenga el maximo de todas, no al maximo de esa columna o fila.
                 pointers[row_idx, col_idx] = 0
             else:
                 pointers[row_idx, col_idx] = 1
 
-    aligned_true_indices, r1, aligned_pred_indices, r2 = traceback_temp(pointers, scores, threshold=0.65 if weighted else 0.85*min(true_shape[0], pred_shape[0]))
+    aligned_true_indices, r1, aligned_pred_indices, r2 = traceback_temp(
+        pointers,
+        scores,
+        threshold=0.65 if weighted else 0.85 * min(true_shape[0], pred_shape[0]),
+    )
 
     return aligned_true_indices, r1, aligned_pred_indices, r2
 
 
-
-
-def permutate_array(a: np.array, permutation, remaining, axis = 0):
+def permutate_array(a: np.array, permutation, remaining, axis=0):
     if not permutation:
         return a
-    
+
     ori_size = len(permutation)
     permutation += remaining
 
@@ -227,7 +255,6 @@ def permutate_array(a: np.array, permutation, remaining, axis = 0):
     idx[axis] = rango
 
     return a_[tuple(idx)]
-
 
 
 # def create_reward_lookup(true_cell_grid, pred_cell_grid, reward_function):
@@ -250,7 +277,9 @@ def permutate_array(a: np.array, permutation, remaining, axis = 0):
 #     return pre_computed_rewards, transpose_rewards
 
 
-def create_reward_lookup(true_cell_grid, pred_cell_grid, reward_function, weighted = False):
+def create_reward_lookup(
+    true_cell_grid, pred_cell_grid, reward_function, weighted=False
+):
 
     true_shape = true_cell_grid.shape
     pred_shape = pred_cell_grid.shape
@@ -260,21 +289,24 @@ def create_reward_lookup(true_cell_grid, pred_cell_grid, reward_function, weight
 
     rewards = np.zeros((true_cell_grid.shape[0], pred_cell_grid.shape[0]))
     for t, p in itertools.product(
-        range(true_cell_grid.shape[0]),
-        range(pred_cell_grid.shape[0])
+        range(true_cell_grid.shape[0]), range(pred_cell_grid.shape[0])
     ):
-        
+
         score, reward = _alignment_func(
-            [(t, tcol) for tcol in range(true_shape[1])], #all true columns for current true row
-            [(p, prow) for prow in range(pred_shape[1])], # all pred columns for current pred row
+            [
+                (t, tcol) for tcol in range(true_shape[1])
+            ],  # all true columns for current true row
+            [
+                (p, prow) for prow in range(pred_shape[1])
+            ],  # all pred columns for current pred row
             true_cell_grid,
             pred_cell_grid,
-            reward_function, #shape: true_rows x true_cols x pred_rows x pred_cols
+            reward_function,  # shape: true_rows x true_cols x pred_rows x pred_cols
         )
 
-    # iterates over each cell of true and each cell of predict
-        #reward = np.array([reward_function(true_str, pred_str) for true_str, pred_str in zip(true_cell_grid[:, t].ravel(), pred_cell_grid[:, p].ravel())])
-        #reward = reward.mean()
+        # iterates over each cell of true and each cell of predict
+        # reward = np.array([reward_function(true_str, pred_str) for true_str, pred_str in zip(true_cell_grid[:, t].ravel(), pred_cell_grid[:, p].ravel())])
+        # reward = reward.mean()
 
         scores[t, :] = score
         rewards[t, p] = reward
@@ -297,7 +329,9 @@ def factored_2dmss_temp(true_cell_grid, pred_cell_grid, reward_function):
     """
     print("start")
     start_time = time.time()
-    _, column_rewards = create_reward_lookup(true_cell_grid.T, pred_cell_grid.T, reward_function)
+    _, column_rewards = create_reward_lookup(
+        true_cell_grid.T, pred_cell_grid.T, reward_function
+    )
 
     end_time = time.time()
     elapsed_time = end_time - start_time
@@ -311,28 +345,34 @@ def factored_2dmss_temp(true_cell_grid, pred_cell_grid, reward_function):
     true_column_nums, r1, pred_column_nums, r2 = align_2d_outer_temp(
         true_cell_grid.shape[:2][::-1],
         pred_cell_grid.shape[:2][::-1],
-        column_rewards, weighted=False
+        column_rewards,
+        weighted=False,
     )
 
-    ##order pred_columns 
+    ##order pred_columns
     pred_cell_grid = permutate_array(pred_cell_grid, pred_column_nums, r2, axis=1)
-    #pre_computed_rewards = permutate_array(pre_computed_rewards, pred_column_nums, r2, axis=-1)
-    row_scores, pre_computed_rewards = create_reward_lookup(true_cell_grid, pred_cell_grid, reward_function)
+    # pre_computed_rewards = permutate_array(pre_computed_rewards, pred_column_nums, r2, axis=-1)
+    row_scores, pre_computed_rewards = create_reward_lookup(
+        true_cell_grid, pred_cell_grid, reward_function
+    )
     column_rewards = permutate_array(column_rewards, pred_column_nums, r2, axis=-1)
 
     true_row_nums, r1, pred_row_nums, r2 = align_2d_outer_temp(
-        true_cell_grid.shape[:2], pred_cell_grid.shape[:2], pre_computed_rewards, weighted=True
+        true_cell_grid.shape[:2],
+        pred_cell_grid.shape[:2],
+        pre_computed_rewards,
+        weighted=True,
     )
 
     pred_cell_grid = permutate_array(pred_cell_grid, pred_row_nums, r2, axis=0)
 
-    visualization, accuracy, positive_match_score, total_of_nan = create_visualization(true_cell_grid, pred_cell_grid, pre_computed_rewards)
-
+    visualization, accuracy, positive_match_score, total_of_nan = create_visualization(
+        true_cell_grid, pred_cell_grid, pre_computed_rewards
+    )
 
     # true_row_nums, pred_row_nums, row_pos_match_score = align_2d_outer( #match the rows obtaining the max value of each of each row and asign it to the correspondent original row
     #     true_cell_grid.shape[:2], pred_cell_grid.shape[:2], pre_computed_rewards
     # )# obtiene la metrica maxima de cada fila, y a partir de esto crea una tabla para encontrar que los indices de fila original y respuesta correspondientes, como se basa en el valor maximo, puede dar pie a mal interpretaciones
-
 
     # pos_match_score_upper_bound = min(row_pos_match_score, col_pos_match_score)
     # upper_bound_score, _, _ = compute_fscore(
@@ -346,32 +386,34 @@ def factored_2dmss_temp(true_cell_grid, pred_cell_grid, reward_function):
     #             (true_row_num, true_column_num, pred_row_num, pred_column_num)
     #         ]
 
-    fscore, precision, recall = compute_fscore(positive_match_score, num_true- total_of_nan, num_pos-total_of_nan)
+    fscore, precision, recall = compute_fscore(
+        positive_match_score, num_true - total_of_nan, num_pos - total_of_nan
+    )
 
-    return fscore, precision, recall, accuracy, visualization #upper_bound_score
+    return fscore, precision, recall, accuracy, visualization  # upper_bound_score
 
 
 def create_visualization(true, pred, reward_lookup):
     n_rows, n_columns = true.shape
-    visualization = np.zeros((n_rows, n_columns*3), dtype=object)
+    visualization = np.zeros((n_rows, n_columns * 3), dtype=object)
     positive_match_score = 0
     # number of rows that we wont consider
     total_of_nan = 0
 
-    means = [""] * n_columns*3
+    means = [""] * n_columns * 3
     final_mean = 0
-    
-    for c in range(n_columns*3):
+
+    for c in range(n_columns * 3):
         if c % 3 == 0:
-            column = true[:, c//3]
+            column = true[:, c // 3]
         if c % 3 == 1:
-            column = pred[:, c//3]
+            column = pred[:, c // 3]
         if c % 3 == 2:
 
-            column = reward_lookup[c//3, c//3]*100
+            column = reward_lookup[c // 3, c // 3] * 100
             column = column.diagonal().copy()
             # we don't consider the empty cells for the metric
-            mask = (pred[:, (c-1)//3] == "") & (true[:, (c-2)//3] == "")
+            mask = (pred[:, (c - 1) // 3] == "") & (true[:, (c - 2) // 3] == "")
             column[mask] = np.nan
             total_of_nan += np.count_nonzero(np.isnan(column))
 
@@ -380,10 +422,10 @@ def create_visualization(true, pred, reward_lookup):
             means[c] = c_mean
             final_mean += c_mean
         visualization[:, c] = column
-    
+
     means.append(final_mean / n_columns)
 
-    visualization = np.append(visualization, [[""]]*n_rows, axis=1)
+    visualization = np.append(visualization, [[""]] * n_rows, axis=1)
     visualization = np.append(visualization, [means], axis=0)
 
     return visualization, means[-1], positive_match_score, total_of_nan

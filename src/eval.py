@@ -1,13 +1,13 @@
+import datetime
+import os
 from typing import Dict, List, Literal, Optional, Tuple
 
 import numpy as np
-import os
-import datetime
 import pandas as pd
 
 # from src.grits import grits_con
 from src.enchanced_grits import grits_con
-from src.utils.dir_utils import read_docs, delete_old
+from src.utils.dir_utils import delete_old, read_docs
 
 
 def evaluate_single_table(true_text_grid: np.ndarray, response_text_grid: np.ndarray):
@@ -32,22 +32,22 @@ def evaluate_single_table(true_text_grid: np.ndarray, response_text_grid: np.nda
     return fscore, precision, recall, accuracy, visualization, warnings
 
 
-def create_excel(output_path = "output", _delete_old = True):
+def create_excel(output_path="output", _delete_old=True):
     def decorator(function):
         def wrapper(*args, **kwargs):
-            output_path_ = kwargs.pop('output_path', output_path)
-            _delete_old_ = kwargs.pop('_delete_old', _delete_old)
+            output_path_ = kwargs.pop("output_path", output_path)
+            _delete_old_ = kwargs.pop("_delete_old", _delete_old)
 
             abs_path_ = os.path.abspath("")
-            
-            out_path = os.path.join(abs_path_,output_path_)
+
+            out_path = os.path.join(abs_path_, output_path_)
 
             if not os.path.exists(out_path):
                 os.makedirs(out_path)
 
             if _delete_old_:
                 delete_old(out_path)
-            
+
             _date = datetime.datetime.now()
             excel_path = os.path.join(out_path, f"tables_{_date}.xlsx")
             results = function(*args, **kwargs)
@@ -56,19 +56,30 @@ def create_excel(output_path = "output", _delete_old = True):
             with pd.ExcelWriter(excel_path, engine="xlsxwriter") as writer:
                 for filename, metrics in results.items():
                     visualization = metrics[4]
-                    
-                    visualization = pd.DataFrame(data=visualization[:,:])  # 1st row as the column names
-                    visualization.to_excel(writer, sheet_name=filename, index=False, header=False)
-            
-                final_acc["document"] = final_acc["document"] + list(results.keys()) + ["total"]
+
+                    visualization = pd.DataFrame(
+                        data=visualization[:, :]
+                    )  # 1st row as the column names
+                    visualization.to_excel(
+                        writer, sheet_name=filename, index=False, header=False
+                    )
+
+                final_acc["document"] = (
+                    final_acc["document"] + list(results.keys()) + ["total"]
+                )
                 metrics = [v[3] for v in results.values()]
-                final_acc["metric"] = final_acc["metric"] + metrics + [sum(metrics) / len(metrics)]
+                final_acc["metric"] = (
+                    final_acc["metric"] + metrics + [sum(metrics) / len(metrics)]
+                )
                 final_acc = pd.DataFrame(final_acc)
                 final_acc.to_excel(writer, sheet_name="total", index=False)
 
             return results
+
         return wrapper
+
     return decorator
+
 
 @create_excel()
 def evaluate_tables(
@@ -106,8 +117,8 @@ def evaluate_tables(
         )  # TBD
         response_table = extracted_tables.get(response_file_name)
         if response_table is not None:
-            fscore, precision, recall, accuracy, visualization, warnings = evaluate_single_table(
-                true_table, response_table
+            fscore, precision, recall, accuracy, visualization, warnings = (
+                evaluate_single_table(true_table, response_table)
             )
             results[filename] = (fscore, precision, recall, accuracy, visualization)
             file_warnings[filename] = warnings
@@ -115,4 +126,3 @@ def evaluate_tables(
             print(f"Warning: No extracted table found for {filename}")
 
     return results
-
