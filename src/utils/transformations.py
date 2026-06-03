@@ -1,7 +1,8 @@
 import json
 import re
+from collections import defaultdict
 from itertools import groupby
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -141,21 +142,16 @@ def validate_key(data: Dict[str, Any], key: str) -> bool:
     return key in data
 
 
-def extract_table_from_json(
-    json_path: str, group: str, column_order: List[str] = None
-) -> pd.DataFrame:
+def validate_datapoints(json_data: Dict[str, Any]) -> List:
     """
-    Extract a table from a JSON object containing datapoints.
+    Validate that the datapoints in a JSON object are in the expected format.
 
     Args:
-        json_path (str): The path to the JSON file containing the datapoints.
-        group (str): The value of the group to filter by.
-        column_order (List[str], optional): The order of columns in the resulting DataFrame.
+        json_data (Dict[str, Any]): The JSON object containing the datapoints.
 
     Returns:
-        pd.DataFrame: The extracted table as a pandas DataFrame.
+        (List): The list of datapoints if valid, otherwise raises an error.
     """
-    json_data = open_json_file(json_path)
     if not validate_key(json_data, DATAPOINTS_KEY):
         raise ValueError(
             f"JSON data does not contain the required key: {DATAPOINTS_KEY}"
@@ -167,6 +163,66 @@ def extract_table_from_json(
 
     if not any(validate_key(dp, GROUP_KEY) for dp in datapoints):
         raise ValueError(f"Datapoints do not contain the required key: {GROUP_KEY}")
+
+    return datapoints
+
+
+def detect_groups(
+    datapoints: List[Dict[str, Any]], group_key: str = GROUP_KEY
+) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    Detect unique group values in a list of datapoints.
+
+    Args:
+        datapoints (List[Dict[str, Any]]): A list of datapoints to analyze.
+        group_key (str): The key in the datapoint dictionaries that corresponds to the group.
+
+    Returns:
+        (Dict[str, List[Dict[str, Any]]]): A dictionary where keys are unique group values and values are lists of datapoints belonging to each group.
+    """
+
+    groups = defaultdict(list)
+    for dp in datapoints:
+        group = dp.get(group_key)
+        if group:
+            groups[group].append(dp)
+    return dict(groups)
+
+
+def extract_table_from_json(
+    json_path: str, group: Optional[str], column_order: List[str] = None
+) -> pd.DataFrame:
+    """
+    Extract a table from a JSON object containing datapoints.
+
+    Args:
+        json_path (str): The path to the JSON file containing the datapoints.
+        group (Optional[str]): The value of the group to filter by.
+        column_order (List[str], optional): The order of columns in the resulting DataFrame.
+
+    Returns:
+        pd.DataFrame: The extracted table as a pandas DataFrame.
+    """
+    json_data = open_json_file(json_path)
+
+    datapoints = validate_datapoints(json_data)
+
+    if group is None:
+        print(
+            "Warning: group is not provided for json-json mode. Attempting to read all Tables in the JSON file."
+        )
+        groups = detect_groups(datapoints)
+        tables = {}
+        for group_value, group_datapoints in groups.items():
+            grouped_rows = group_by_key(group_datapoints, DATAGROUP_KEY)
+            sorted_group = sort_groups_by_datagroup(grouped_rows, key=DATAGROUP_KEY)
+            tables[group_value] = groups_to_dataframe(
+                sorted_group,
+                name_key=NAME_KEY,
+                value_key=VALUE_KEY,
+                column_order=column_order,
+            )
+        return tables
 
     filtered_group = filter_datapoints_by_group(datapoints, group)
     if len(filtered_group) == 0:

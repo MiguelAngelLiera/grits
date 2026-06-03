@@ -1,5 +1,5 @@
 import os
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -26,14 +26,24 @@ def read_source(path: str) -> Dict[str, np.ndarray]:
 
 
 def read_json_source(
-    path: str, group_key: str, column_order: List[str] = None
+    path: str, group_key: Optional[str], column_order: List[str] = None
 ) -> Dict[str, np.ndarray]:
     file_dict = {}
     if os.path.isfile(path) and path.endswith(".json"):
-        table = extract_table_from_json(
-            path, group=group_key, column_order=column_order
-        )
-        file_dict[os.path.basename(path)] = table
+        if group_key is not None:
+            table = extract_table_from_json(
+                path, group=group_key, column_order=column_order
+            )
+            file_dict[os.path.basename(path)] = table
+        if group_key is None:
+            print(
+                "Warning: group_key is not provided for json-json mode. Attempting to read all Tables in the JSON file."
+            )
+            tables = extract_table_from_json(
+                path, group=None, column_order=column_order
+            )
+            for table_name, table in tables.items():
+                file_dict[f"{os.path.basename(path)}_{table_name}"] = table
     else:
         raise ValueError(f"Path {path} is not a valid JSON file.")
     return file_dict
@@ -48,10 +58,18 @@ def read_docs(
     column_order: List[str] = None,
 ) -> Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray]]:
     """Reads the original and extracted tables from the specified directories or CSV files."""
-    if mode == "json-json":
+    if mode == "json-json" and group_key is not None:
         return read_json_source(
             original_dir, group_key, column_order=column_order
         ), read_json_source(extracted_dir, group_key, column_order=column_order)
+
+    elif mode == "json-json" and group_key is None:
+        print(
+            "Warning: group_key is not provided for json-json mode. Attempting to read all Tables in the JSON files."
+        )
+        return read_json_source(
+            original_dir, group_key=None, column_order=column_order
+        ), read_json_source(extracted_dir, group_key=None, column_order=column_order)
 
     if mode == "csv-csv":
         return (

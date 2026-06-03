@@ -81,11 +81,10 @@ def create_excel(output_path="output", _delete_old=True):
     return decorator
 
 
-@create_excel()
 def evaluate_tables(
     original_dir: str,
     extracted_dir: str,
-    mode: Literal["json-json", "csv-csv"],
+    mode: Literal["json-json", "csv-csv"] = "json-json",
     *,
     group_key: Optional[str] = None,
     column_order: Optional[List[str]] = None,
@@ -98,7 +97,9 @@ def evaluate_tables(
         )
 
     if mode == "json-json" and group_key is None:
-        raise ValueError("group_key must be provided for json-json mode")
+        print(
+            "Warning: group_key is not provided for json-json mode. Attempting to read all Tables in the JSON files."
+        )
 
     original_tables, extracted_tables = read_docs(
         original_dir,
