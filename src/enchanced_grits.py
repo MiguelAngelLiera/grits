@@ -156,33 +156,46 @@ def traceback_temp(pointers, scores, threshold):
     s2_pointers = list(reversed(range(m)))
 
     aligned_sequence1_indices = list(range(n))
-    aligned_sequence2_indices = []
+    # we create an array of -1 to insert the correspondant columns in pred sequence
+    aligned_sequence2_indices = -np.ones((n - 1), dtype=int)
 
-    for i in aligned_sequence1_indices[1:]:  #
-        # j = remaining_s2[-1]
-        # while remaining_s2 and j >= 0:
-        for j in s2_pointers:
-            # for j in reversed(range(0, pointers.shape[1])):
-            if pointers[i, j] == 0:
-                if scores[i, j] >= threshold:
-                    aligned_sequence2_indices.append(j - 1)
+    # we implement the re-trying way to concatenate pairs
+    # when thre's still remaining indexes in sequence 1, we re-trie the concatenation but reducing the 
+    # threshold.
+    c = 0
+    while remaining_s1:
+        i = remaining_s1[c]
+        for j in s2_pointers[:-1]:
+            if pointers[i + 1, j] == 0:
+                if scores[i + 1, j] >= threshold:
+                    aligned_sequence2_indices[i] = j - 1
                     remaining_s2.remove(j - 1)
-                    remaining_s1.remove(i - 1)
+                    remaining_s1.remove(i)
                     s2_pointers.remove(j)
                 else:
-                    aligned_sequence2_indices.append(-1)
+                    aligned_sequence2_indices[i] = - 1
 
                 break
+        if c >= len(remaining_s1) - 1:
+            c = 0
+            threshold *= 0.8
+        else:
+            c += 1
+
+    aligned_sequence1_indices = aligned_sequence1_indices[:-1]
+    
+    for r in remaining_s1:
+        aligned_sequence1_indices.remove(r)
 
     return (
-        aligned_sequence1_indices[:-1],
+        aligned_sequence1_indices,
         remaining_s1,
-        aligned_sequence2_indices,
+        aligned_sequence2_indices.tolist(),
         remaining_s2,
     )
 
 
-def align_2d_outer_temp(true_shape, pred_shape, reward_lookup, weighted):
+def align_2d_outer_temp(true_shape, pred_shape, reward_lookup, weighted, penalty = 1):
     """
     Dynamic programming matrix alignment posed as 2D
     sequence-of-sequences alignment:
@@ -232,12 +245,10 @@ def align_2d_outer_temp(true_shape, pred_shape, reward_lookup, weighted):
     aligned_true_indices, r1, aligned_pred_indices, r2 = traceback_temp(
         pointers,
         scores,
-        threshold=0.65 if weighted else 0.85 * min(true_shape[1], pred_shape[1]),
+        threshold=0.65*penalty if weighted else 0.85 * min(true_shape[1], pred_shape[1]) * penalty,
     )
 
-    permutated_order = aligned_true_indices == aligned_pred_indices
-
-    return permutated_order, r1, aligned_pred_indices, r2
+    return aligned_true_indices, r1, aligned_pred_indices, r2
 
 
 def permutate_array(a: np.array, permutation, remaining, axis=0):
@@ -245,16 +256,36 @@ def permutate_array(a: np.array, permutation, remaining, axis=0):
         return a
 
     ori_size = len(permutation)
-    permutation += remaining
+    n_permutation = permutation[:] + remaining
 
     idx = [slice(None)] * a.ndim
-    idx[axis] = permutation
+    idx[axis] = n_permutation
     a_ = a[tuple(idx)]
 
     rango = slice(0, ori_size)
     idx[axis] = rango
 
     return a_[tuple(idx)]
+
+
+def ensure_shape(true_cell_grid, pred_cell_grid):
+    o_rows = true_cell_grid.shape[0]
+    p_rows = pred_cell_grid.shape[0]
+    penalty_over_rows, penalty_over_columns = 1, 1
+    if p_rows < o_rows:
+        diff = o_rows - p_rows
+        penalty_over_rows = diff / o_rows
+        false_rows = np.array([['']*p_cols]*(diff))
+        pred_cell_grid = np.concatenate((pred_cell_grid, false_rows), axis=0)
+    o_cols = true_cell_grid.shape[1]
+    p_cols = pred_cell_grid.shape[1]
+    if p_cols < o_cols:
+        diff = o_cols - p_cols
+        penalty_over_columns = diff / o_cols
+        false_cols = np.array([['']*(diff)]*p_rows)
+        pred_cell_grid = np.concatenate((pred_cell_grid, false_cols), axis=1)
+
+    return pred_cell_grid, penalty_over_rows, penalty_over_columns
 
 
 def create_reward_lookup(true_cell_grid, pred_cell_grid, reward_function):
@@ -306,6 +337,8 @@ def factored_2dmss_temp(true_cell_grid, pred_cell_grid, reward_function):
     """
     print("start")
     start_time = time.time()
+
+    pred_cell_grid, penalty_over_rows, penalty_over_columns = ensure_shape(true_cell_grid, pred_cell_grid)
     pre_computed_rewards, transpose_rewards = create_reward_lookup(
         true_cell_grid, pred_cell_grid, reward_function
     )
@@ -320,7 +353,7 @@ def factored_2dmss_temp(true_cell_grid, pred_cell_grid, reward_function):
 
     ## calculate correct aligment con columns
     (
-        permutated_columns_order,
+        true_column_nums,
         remaining_true_columns,
         pred_column_nums,
         remaining_pred_columns,
@@ -329,25 +362,29 @@ def factored_2dmss_temp(true_cell_grid, pred_cell_grid, reward_function):
         pred_cell_grid.shape[:2][::-1],
         transpose_rewards,
         weighted=False,
+        penalty=penalty_over_columns
     )
 
     ##order pred_columns
     pred_cell_grid = permutate_array(
         pred_cell_grid, pred_column_nums, remaining_pred_columns, axis=1
     )
+
     pre_computed_rewards = permutate_array(
         pre_computed_rewards, pred_column_nums, remaining_pred_columns, axis=-1
     )
-    transpose_rewards = permutate_array(
-        transpose_rewards, pred_column_nums, remaining_pred_columns, axis=2
-    )
+    # no longer neccesary to pdate transpose rewards (?
+    # transpose_rewards = permutate_array(
+    #     transpose_rewards, pred_column_nums, remaining_pred_columns, axis=2
+    # )
 
-    permutated_rows_order, remaining_true_rows, pred_row_nums, remaining_pred_rows = (
+    true_row_nums, remaining_true_rows, pred_row_nums, remaining_pred_rows = (
         align_2d_outer_temp(
             true_cell_grid.shape[:2],
             pred_cell_grid.shape[:2],
             pre_computed_rewards,
             weighted=True,
+            penalty=penalty_over_rows
         )
     )
 
@@ -387,8 +424,8 @@ def factored_2dmss_temp(true_cell_grid, pred_cell_grid, reward_function):
     warning_dict = {
         "rows": remaining_pred_rows,
         "columns": remaining_pred_columns,
-        "permutation_columns_order": permutated_columns_order,
-        "permutation_rows_order": permutated_rows_order,
+        "permutation_columns_order": true_column_nums == pred_column_nums,
+        "permutation_rows_order": true_row_nums == pred_row_nums,
         "column_permutation": pred_column_nums,
         "row_permutation": pred_row_nums,
     }
